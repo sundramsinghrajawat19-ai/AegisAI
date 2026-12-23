@@ -1,0 +1,22 @@
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: aegisai-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: aegis
+      POSTGRES_PASSWORD: aegis_dev_password
+      POSTGRES_DB: aegisai
+    ports:
+      - "5432:5432"
+    volumes:
+      - aegisai_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aegis -d aegisai"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  aegisai_data:
