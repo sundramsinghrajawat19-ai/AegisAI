@@ -1,5 +1,11 @@
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Depends
+from sqlalchemy.orm import Session
+
+from app.database import Base, engine
+from app.models import SecurityEvent
+from app.schemas import SecurityEventCreate
+from app.dependencies import get_db
 
 app = FastAPI(
     title="AegisAI",
@@ -21,4 +27,35 @@ def health():
     return {
         "status": "healthy",
         "service": "AegisAI Backend"
+    }
+
+
+@app.post("/api/events")
+def create_event(
+    event: SecurityEventCreate,
+    db: Session = Depends(get_db)
+):
+    new_event = SecurityEvent(
+        event_type=event.event_type,
+        source_ip=event.source_ip,
+        destination_ip=event.destination_ip,
+        severity=event.severity,
+        description=event.description
+    )
+
+    db.add(new_event)
+    db.commit()
+    db.refresh(new_event)
+
+    return {
+        "message": "Security event saved successfully",
+        "event": {
+            "id": new_event.id,
+            "event_type": new_event.event_type,
+            "source_ip": new_event.source_ip,
+            "destination_ip": new_event.destination_ip,
+            "severity": new_event.severity,
+            "description": new_event.description,
+            "timestamp": new_event.timestamp
+        }
     }
