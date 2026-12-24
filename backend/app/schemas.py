@@ -8,7 +8,11 @@ class SecurityEventCreate(BaseModel):
     destination_ip: Optional[str] = None
     severity: str
     description: Optional[str] = None
+    destination_port: Optional[int] = None
 
 
 class SecurityAlertUpdate(BaseModel):
+    status: Literal["open", "investigating", "resolved"]
+
+class SecurityIncidentUpdate(BaseModel):
     status: Literal["open", "investigating", "resolved"]

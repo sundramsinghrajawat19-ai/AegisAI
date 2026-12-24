@@ -1,13 +1,13 @@
 
 from fastapi import FastAPI, Depends, HTTPException
 from sqlalchemy.orm import Session
-from app.detection import detect_brute_force
-from app.models import SecurityEvent, SecurityAlert
+from app.detection import detect_brute_force, detect_port_scan, correlate_alerts
+from app.models import SecurityEvent, SecurityAlert, SecurityIncident
 
 from app.database import Base, engine
 from app.models import SecurityEvent, SecurityAlert
 from app.schemas import SecurityAlertUpdate
-from app.schemas import SecurityEventCreate
+from app.schemas import SecurityEventCreate, SecurityAlertUpdate, SecurityIncidentUpdate
 from app.dependencies import get_db
 
 app = FastAPI(
@@ -40,12 +40,13 @@ def create_event(
 ):
     
     new_event = SecurityEvent(
-        event_type=event.event_type,
-        source_ip=event.source_ip,
-        destination_ip=event.destination_ip,
-        severity=event.severity,
-        description=event.description
-    )
+    event_type=event.event_type,
+    source_ip=event.source_ip,
+    destination_ip=event.destination_ip,
+    destination_port=event.destination_port,
+    severity=event.severity,
+    description=event.description
+)
 
     db.add(new_event)
     db.commit()
@@ -58,6 +59,7 @@ def create_event(
             "event_type": new_event.event_type,
             "source_ip": new_event.source_ip,
             "destination_ip": new_event.destination_ip,
+            "destination_port": new_event.destination_port,
             "severity": new_event.severity,
             "description": new_event.description,
             "timestamp": new_event.timestamp
@@ -93,6 +95,10 @@ def check_brute_force(
 ):
     result = detect_brute_force(db, source_ip)
 
+    return result
+@app.get("/api/detect/port-scan/{source_ip}")
+def check_port_scan(source_ip: str, db: Session = Depends(get_db)):
+    result = detect_port_scan(db, source_ip)
     return result
 
 @app.get("/api/alerts")
@@ -150,4 +156,123 @@ def update_alert_status(
             "severity": alert.severity,
             "status": alert.status
         }
+    }
+
+@app.get("/api/incidents/correlate/{source_ip}")
+def check_alert_correlation(
+    source_ip: str,
+    db: Session = Depends(get_db)
+):
+    result = correlate_alerts(db, source_ip)
+    return result
+
+@app.get("/api/incidents")
+def get_incidents(db: Session = Depends(get_db)):
+
+    incidents = db.query(SecurityIncident).order_by(
+        SecurityIncident.timestamp.desc()
+    ).all()
+
+    return {
+        "total": len(incidents),
+        "incidents": [
+            {
+                "id": incident.id,
+                "source_ip": incident.source_ip,
+                "title": incident.title,
+                "severity": incident.severity,
+                "description": incident.description,
+                "status": incident.status,
+                "timestamp": incident.timestamp
+            }
+            for incident in incidents
+        ]
+    }
+
+@app.get("/api/incidents/{incident_id}")
+def get_incident_details(
+    incident_id: int,
+    db: Session = Depends(get_db)
+):
+    incident = db.query(SecurityIncident).filter(
+        SecurityIncident.id == incident_id
+    ).first()
+
+    if not incident:
+        raise HTTPException(
+            status_code=404,
+            detail="Incident not found"
+        )
+
+    return {
+        "id": incident.id,
+        "source_ip": incident.source_ip,
+        "title": incident.title,
+        "severity": incident.severity,
+        "description": incident.description,
+        "status": incident.status,
+        "timestamp": incident.timestamp
+    }
+
+@app.patch("/api/incidents/{incident_id}")
+def update_incident_status(
+    incident_id: int,
+    incident_update: SecurityIncidentUpdate,
+    db: Session = Depends(get_db)
+):
+    incident = db.query(SecurityIncident).filter(
+        SecurityIncident.id == incident_id
+    ).first()
+
+    if not incident:
+        raise HTTPException(
+            status_code=404,
+            detail="Incident not found"
+        )
+
+    incident.status = incident_update.status
+
+    db.commit()
+    db.refresh(incident)
+
+    return {
+        "message": "Incident status updated successfully",
+        "incident_id": incident.id,
+        "status": incident.status
+    }
+
+@app.get("/api/incidents/{incident_id}/alerts")
+def get_incident_alerts(
+    incident_id: int,
+    db: Session = Depends(get_db)
+):
+    incident = db.query(SecurityIncident).filter(
+        SecurityIncident.id == incident_id
+    ).first()
+
+    if not incident:
+        raise HTTPException(
+            status_code=404,
+            detail="Incident not found"
+        )
+
+    alerts = db.query(SecurityAlert).filter(
+        SecurityAlert.incident_id == incident_id
+    ).all()
+
+    return {
+        "incident_id": incident_id,
+        "total_alerts": len(alerts),
+        "alerts": [
+            {
+                "id": alert.id,
+                "alert_type": alert.alert_type,
+                "source_ip": alert.source_ip,
+                "severity": alert.severity,
+                "description": alert.description,
+                "status": alert.status,
+                "timestamp": alert.timestamp
+            }
+            for alert in alerts
+        ]
     }
