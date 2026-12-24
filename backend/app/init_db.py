@@ -1,6 +1,6 @@
 
 from app.database import Base, engine
-from app.models import SecurityEvent
+from app.models import SecurityEvent, SecurityAlert
 
 print("Creating database tables...")
 

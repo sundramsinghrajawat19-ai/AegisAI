@@ -1,9 +1,12 @@
 
-from fastapi import FastAPI, Depends
+from fastapi import FastAPI, Depends, HTTPException
 from sqlalchemy.orm import Session
+from app.detection import detect_brute_force
+from app.models import SecurityEvent, SecurityAlert
 
 from app.database import Base, engine
-from app.models import SecurityEvent
+from app.models import SecurityEvent, SecurityAlert
+from app.schemas import SecurityAlertUpdate
 from app.schemas import SecurityEventCreate
 from app.dependencies import get_db
 
@@ -83,3 +86,68 @@ def get_events(db: Session = Depends(get_db)):
         ]
     }
 
+@app.get("/api/detect/brute-force/{source_ip}")
+def check_brute_force(
+    source_ip: str,
+    db: Session = Depends(get_db)
+):
+    result = detect_brute_force(db, source_ip)
+
+    return result
+
+@app.get("/api/alerts")
+def get_alerts(db: Session = Depends(get_db)):
+
+    alerts = db.query(SecurityAlert).order_by(
+        SecurityAlert.timestamp.desc()
+    ).all()
+
+    return {
+        "total": len(alerts),
+        "alerts": [
+            {
+                "id": alert.id,
+                "alert_type": alert.alert_type,
+                "source_ip": alert.source_ip,
+                "severity": alert.severity,
+                "description": alert.description,
+                "status": alert.status,
+                "timestamp": alert.timestamp
+            }
+            for alert in alerts
+        ]
+    }
+
+
+@app.patch("/api/alerts/{alert_id}")
+def update_alert_status(
+    alert_id: int,
+    update: SecurityAlertUpdate,
+    db: Session = Depends(get_db)
+):
+
+    alert = db.query(SecurityAlert).filter(
+        SecurityAlert.id == alert_id
+    ).first()
+
+    if not alert:
+        raise HTTPException(
+            status_code=404,
+            detail="Alert not found"
+    )
+
+    alert.status = update.status
+
+    db.commit()
+    db.refresh(alert)
+
+    return {
+        "message": "Alert status updated successfully",
+        "alert": {
+            "id": alert.id,
+            "alert_type": alert.alert_type,
+            "source_ip": alert.source_ip,
+            "severity": alert.severity,
+            "status": alert.status
+        }
+    }

@@ -1,5 +1,5 @@
 from pydantic import BaseModel
-from typing import Optional
+from typing import Optional, Literal
 
 
 class SecurityEventCreate(BaseModel):
@@ -8,3 +8,7 @@ class SecurityEventCreate(BaseModel):
     destination_ip: Optional[str] = None
     severity: str
     description: Optional[str] = None
+
+
+class SecurityAlertUpdate(BaseModel):
+    status: Literal["open", "investigating", "resolved"]
