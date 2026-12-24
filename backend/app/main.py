@@ -35,6 +35,7 @@ def create_event(
     event: SecurityEventCreate,
     db: Session = Depends(get_db)
 ):
+    
     new_event = SecurityEvent(
         event_type=event.event_type,
         source_ip=event.source_ip,
@@ -59,3 +60,26 @@ def create_event(
             "timestamp": new_event.timestamp
         }
     }
+
+@app.get("/api/events")
+def get_events(db: Session = Depends(get_db)):
+    events = db.query(SecurityEvent).order_by(
+        SecurityEvent.timestamp.desc()
+    ).all()
+
+    return {
+        "total": len(events),
+        "events": [
+            {
+                "id": event.id,
+                "event_type": event.event_type,
+                "source_ip": event.source_ip,
+                "destination_ip": event.destination_ip,
+                "severity": event.severity,
+                "description": event.description,
+                "timestamp": event.timestamp
+            }
+            for event in events
+        ]
+    }
+
