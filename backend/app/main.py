@@ -9,6 +9,8 @@ from app.models import SecurityEvent, SecurityAlert
 from app.schemas import SecurityAlertUpdate
 from app.schemas import SecurityEventCreate, SecurityAlertUpdate, SecurityIncidentUpdate
 from app.dependencies import get_db
+from app.investigation import investigate_incident
+from app.ai_investigator import generate_ai_investigation
 
 app = FastAPI(
     title="AegisAI",
@@ -275,4 +277,89 @@ def get_incident_alerts(
             }
             for alert in alerts
         ]
+    }
+
+@app.get("/api/incidents/{incident_id}/timeline")
+def get_incident_timeline(
+    incident_id: int,
+    db: Session = Depends(get_db)
+):
+    incident = db.query(SecurityIncident).filter(
+        SecurityIncident.id == incident_id
+    ).first()
+
+    if not incident:
+        raise HTTPException(
+            status_code=404,
+            detail="Incident not found"
+        )
+
+    events = db.query(SecurityEvent).filter(
+        SecurityEvent.source_ip == incident.source_ip
+    ).order_by(
+        SecurityEvent.timestamp.asc()
+    ).all()
+
+    return {
+        "incident_id": incident_id,
+        "source_ip": incident.source_ip,
+        "total_events": len(events),
+        "timeline": [
+            {
+                "event_id": event.id,
+                "event_type": event.event_type,
+                "source_ip": event.source_ip,
+                "destination_ip": event.destination_ip,
+                "destination_port": event.destination_port,
+                "severity": event.severity,
+                "description": event.description,
+                "timestamp": event.timestamp
+            }
+            for event in events
+        ]
+    }
+
+@app.get("/api/incidents/{incident_id}/investigate")
+def investigate_incident_api(
+    incident_id: int,
+    db: Session = Depends(get_db)
+):
+    result = investigate_incident(db, incident_id)
+
+    if not result:
+        raise HTTPException(
+            status_code=404,
+            detail="Incident not found"
+        )
+
+    return result
+
+
+@app.get("/api/incidents/{incident_id}/ai-investigate")
+def ai_investigate_incident(
+    incident_id: int,
+    db: Session = Depends(get_db)
+):
+    investigation = investigate_incident(db, incident_id)
+
+    if not investigation:
+        raise HTTPException(
+            status_code=404,
+            detail="Incident not found"
+        )
+
+    try:
+        ai_result = generate_ai_investigation(investigation)
+
+    except Exception as e:
+        print("Gemini AI Error:", repr(e))
+
+        raise HTTPException(
+            status_code=502,
+            detail=f"Gemini AI Error: {repr(e)}"
+        )
+
+    return {
+        **investigation,
+        **ai_result
     }
